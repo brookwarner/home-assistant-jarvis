@@ -58,7 +58,15 @@ async def test_check_user_alerts_silent_when_below_threshold(tmp_path):
     assert len(triggered) == 0
 
 
-async def test_insight_poll_calls_triage_fn():
+@pytest.fixture
+def active_poll_hours(monkeypatch):
+    # The runner's local clock may fall in quiet hours. These tests exercise
+    # watched-entity changes during an active poll, regardless of runner TZ.
+    monkeypatch.setattr("jarvis.config.config.PROACTIVE_QUIET_START", 0)
+    monkeypatch.setattr("jarvis.config.config.PROACTIVE_QUIET_END", 0)
+
+
+async def test_insight_poll_calls_triage_fn(active_poll_hours):
     """insight_poll passes diff text to triage_agent_fn when state changes."""
     from jarvis import scheduler as sched_module
     from jarvis.scheduler import build_scheduler
@@ -82,7 +90,7 @@ async def test_insight_poll_calls_triage_fn():
     assert "15 -> 20" in call_args
 
 
-async def test_insight_poll_skips_when_no_diff():
+async def test_insight_poll_skips_when_no_diff(active_poll_hours):
     """insight_poll does NOT call triage_fn when state hasn't changed."""
     from jarvis import scheduler as sched_module
     from jarvis.scheduler import build_scheduler
@@ -102,7 +110,7 @@ async def test_insight_poll_skips_when_no_diff():
     triage_fn.assert_not_awaited()
 
 
-async def test_insight_poll_calls_triage_on_binary_change():
+async def test_insight_poll_calls_triage_on_binary_change(active_poll_hours):
     """insight_poll calls triage_fn with diff text when binary sensor changes."""
     from jarvis import scheduler as sched_module
     from jarvis.scheduler import build_scheduler
@@ -123,7 +131,7 @@ async def test_insight_poll_calls_triage_on_binary_change():
     assert "off -> on" in triage_fn.call_args[0][0]
 
 
-async def test_insight_poll_first_run_stores_snapshot():
+async def test_insight_poll_first_run_stores_snapshot(active_poll_hours):
     """First poll stores snapshot but does not call triage (no baseline)."""
     from jarvis import scheduler as sched_module
     from jarvis.scheduler import build_scheduler
@@ -289,7 +297,7 @@ def test_watch_list_defaults_when_unset(monkeypatch):
     assert s._is_watched("lock.front_door")
 
 
-async def test_insight_poll_includes_group_members(monkeypatch):
+async def test_insight_poll_includes_group_members(monkeypatch, active_poll_hours):
     import importlib
     monkeypatch.setenv("PROACTIVE_WATCH_GROUP", "group.jarvis_watch")
     from jarvis import scheduler as sched_module
@@ -314,7 +322,7 @@ async def test_insight_poll_includes_group_members(monkeypatch):
         importlib.reload(sched_module)
 
 
-async def test_insight_poll_group_missing_is_graceful():
+async def test_insight_poll_group_missing_is_graceful(active_poll_hours):
     from jarvis import scheduler as sched_module
     sched_module._last_snapshot = {"binary_sensor.garage_door": "off"}
     mock_ha = MagicMock()
