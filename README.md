@@ -307,3 +307,15 @@ The main things that would make this more useful for others:
 ## License
 
 [MIT](LICENSE) — do what you like, no warranty. Bring your own API keys.
+
+### Add-on process permissions
+
+Version 1.4.1 reads Supervisor's root-only options in an isolated launcher.
+Before importing the mounted application, it clears supplementary groups
+and switches to UID and GID 10001. The Jarvis source directory must be
+root-owned and must not be writable by group or others. The launcher gives
+the service group read access to the local environment file and write access
+only to Jarvis's state and editable documents. It rejects links and leaves
+source code and Home Assistant configuration permissions unchanged.
+The bot cannot directly overwrite root-owned Home Assistant YAML.
+The image probes the webhook on port 8765, matching the Supervisor watchdog.
