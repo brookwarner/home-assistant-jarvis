@@ -1,7 +1,10 @@
 #!/bin/sh
 # Exercise the image with fake Supervisor options and no access to Home Assistant.
 set -eu
-mkdir -p /config/jarvis /data
+# Never run against an existing mount or a configured Home Assistant app.
+test -f /.dockerenv && test -x /app/run.sh || exit 1
+mkdir /config /data
+mkdir /config/jarvis
 printf '%s\n' '{"bot_name":"A test bot","proactive_enabled":false}' >/data/options.json
 chmod 600 /data/options.json
 echo 'TEST=fixture' >/config/jarvis/.env
