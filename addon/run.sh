@@ -1,19 +1,16 @@
 #!/bin/sh
 set -e
 # Run the deployed code in /config/jarvis with the package importable as `jarvis`.
-cd /config/jarvis
-export PYTHONPATH=/config
+cd /app
 
 # Translate the add-on Configuration options (/data/options.json) into env vars BEFORE
 # launching the bot. config.py's load_dotenv() does not override existing env vars, so
 # any option the user sets in the UI wins over .env; blank options fall back to .env.
 if [ -f /data/options.json ]; then
-  eval "$(python3 - <<'PY'
+  settings="$(python3 -I - <<'PY'
 import json, shlex
-try:
-    o = json.load(open('/data/options.json'))
-except Exception:
-    o = {}
+with open('/data/options.json') as options:
+    o = json.load(options)
 
 scalars = {
     'log_level': 'LOG_LEVEL', 'briefing_enabled': 'BRIEFING_ENABLED',
@@ -66,7 +63,53 @@ for k, e in lists.items():
 print("\n".join(out))
 PY
 )"
+  eval "$settings"
 fi
 
-echo "[jarvis-addon] starting bot.py with $(python --version)"
-exec python /config/jarvis/bot.py
+# Supervisor owns the settings file. Never import from /config while root.
+exec python3 -I - <<'PY'
+import os
+import pwd
+import stat
+import sys
+from pathlib import Path
+
+user = pwd.getpwnam("jarvis")
+root = Path("/config/jarvis")
+if root.is_symlink() or root.stat().st_uid != 0 or root.stat().st_mode & 0o022:
+    raise RuntimeError("Expected a root-owned, non-writable Jarvis source directory")
+
+def grant(path, *, writable, initial=None):
+    # Keep root ownership. Never follow a link or grant access to a shared inode.
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if initial is None:
+            return
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.write(fd, initial)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != 0:
+            raise RuntimeError(f"Unexpected owner, link or file type for {path}")
+        os.fchown(fd, -1, user.pw_gid)
+        os.fchmod(fd, 0o660 if writable else 0o640)
+    finally:
+        os.close(fd)
+
+grant(root / ".env", writable=False)
+for name in ("soul.md", "memory.md", "briefing_prompt.md", "ha_entities.md"):
+    grant(root / name, writable=True, initial=b"")
+for name in ("usage_state.json", "anomaly_state.json", "user_alerts.json"):
+    grant(root / name, writable=True, initial=b"[]" if name == "user_alerts.json" else b"{}")
+
+os.setgroups([])
+os.setgid(user.pw_gid)
+os.setuid(user.pw_uid)
+if not os.getuid() or not os.getgid():
+    raise RuntimeError("Refusing to run Jarvis as root")
+os.chdir(root)
+os.environ.update(HOME=user.pw_dir, PYTHONPATH="/config", PYTHONDONTWRITEBYTECODE="1")
+print(f"[jarvis-addon] starting bot.py uid={os.getuid()} gid={os.getgid()}", flush=True)
+os.execv(sys.executable, [sys.executable, "/config/jarvis/bot.py"])
+PY

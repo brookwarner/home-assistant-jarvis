@@ -24,3 +24,12 @@ jobs:
 
       - name: Run tests
         run: pytest -q
+
+  addon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the add-on starts without root privileges
+        run: |
+          docker build -t jarvis-test addon
+          docker run --rm --network none -i jarvis-test sh -s < addon/test-launch.sh
